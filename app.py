@@ -545,6 +545,7 @@ def home():
 
 @app.route("/manifest.json")
 def manifest():
+    icon_url = "[https://cdn-icons-png.flaticon.com/512/4712/4712035.png](https://cdn-icons-png.flaticon.com/512/4712/4712035.png)"
     return jsonify({
         "name": "Kitty Agentic AI",
         "short_name": "Kitty AI",
@@ -553,16 +554,8 @@ def manifest():
         "background_color": "#0b1120",
         "theme_color": "#0b1120",
         "icons": [
-            {
-                "src": "[https://cdn-icons-png.flaticon.com/512/4712/4712035.png](https://cdn-icons-png.flaticon.com/512/4712/4712035.png)",
-                "sizes": "192x192",
-                "type": "image/png"
-            },
-            {
-                "src": "[https://cdn-icons-png.flaticon.com/512/4712/4712035.png](https://cdn-icons-png.flaticon.com/512/4712/4712035.png)",
-                "sizes": "512x512",
-                "type": "image/png"
-            }
+            {"src": icon_url, "sizes": "192x192", "type": "image/png"},
+            {"src": icon_url, "sizes": "512x512", "type": "image/png"}
         ]
     })
 
