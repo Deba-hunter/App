@@ -165,7 +165,7 @@ Language & Natural Voice Rules:
 - For "hi-IN", write "start_reply" and "done_reply" in Devanagari script.
 - For "or-IN", write "start_reply" and "done_reply" in Odia script.
 - For "en-IN", write in natural Indian English.
-- Keep replies warm, friendly, and concise like a helpful chat assistant.
+- Keep replies warm, friendly, and concise like a live voice assistant.
 - For "CHAT" and "SAVE_NOTE", leave "done_reply" empty "".
 
 Required JSON format:
@@ -193,7 +193,7 @@ Required JSON format:
         print("ChatGroq LLM Error:", e)
         return None
 
-# --- 8. Clean Chatbot HTML Frontend (Installable PWA) ---
+# --- 8. Clean Chatbot + Live Voice Talk Mode HTML Frontend (PWA Ready) ---
 HTML_PAGE = """
 <!DOCTYPE html>
 <html lang="en">
@@ -215,20 +215,23 @@ HTML_PAGE = """
     }
     header {
       background: #1e293b;
-      padding: 14px 18px;
+      padding: 12px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       border-bottom: 1px solid #334155;
     }
-    header h2 {
-      font-size: 19px;
-      color: #38bdf8;
-    }
-    header span {
-      font-size: 12px;
-      color: #22c55e;
+    .header-left h2 { font-size: 19px; color: #38bdf8; }
+    .header-left span { font-size: 11px; color: #22c55e; font-weight: 600; }
+    #liveToggleBtn {
+      background: linear-gradient(135deg, #2563eb, #06b6d4);
+      color: #fff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 20px;
+      font-size: 13px;
       font-weight: 600;
+      cursor: pointer;
     }
     #chatBox {
       flex: 1;
@@ -292,28 +295,99 @@ HTML_PAGE = """
     #sendBtn { background: #38bdf8; color: #0f172a; font-weight: bold; }
     #micBtn { background: #22c55e; color: #ffffff; }
     #micBtn.listening { background: #ef4444; }
+
+    /* Live Voice Overlay (Gemini Live Style) */
+    #liveOverlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at center, #0f172a 0%, #020617 100%);
+      z-index: 100;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 40px 24px;
+      text-align: center;
+    }
+    #liveOverlay.active { display: flex; }
+    .live-orb {
+      width: 150px;
+      height: 150px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #38bdf8, #2563eb);
+      box-shadow: 0 0 40px rgba(56, 189, 248, 0.5);
+      transition: transform 0.3s ease, background 0.3s ease;
+    }
+    .live-orb.listening {
+      background: radial-gradient(circle, #4ade80, #16a34a);
+      box-shadow: 0 0 55px rgba(74, 222, 128, 0.7);
+      animation: pulse 1.2s infinite;
+    }
+    .live-orb.speaking {
+      background: radial-gradient(circle, #c084fc, #7e22ce);
+      box-shadow: 0 0 55px rgba(192, 132, 252, 0.7);
+      animation: pulse 0.9s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.12); }
+    }
+    #liveStatus { font-size: 20px; font-weight: 600; color: #e2e8f0; margin-top: 16px; }
+    #liveCaption { font-size: 15px; color: #94a3b8; max-width: 340px; min-height: 48px; line-height: 1.5; }
+    #endLiveBtn {
+      background: #ef4444;
+      color: white;
+      border: none;
+      padding: 14px 36px;
+      font-size: 16px;
+      font-weight: bold;
+      border-radius: 30px;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
   <header>
-    <h2>Kitty AI</h2>
-    <span id="connStatus">● Online</span>
+    <div class="header-left">
+      <h2>Kitty AI</h2>
+      <span>● Online</span>
+    </div>
+    <button id="liveToggleBtn" onclick="startLiveMode()">🎙 Live Talk</button>
   </header>
 
   <div id="chatBox">
-    <div class="msg bot-msg">नमस्ते! मैं किटी हूँ। मुझसे बात करो, कोई भी काम बोलो (call, WhatsApp, YouTube), या "याद रखो..." बोलकर कुछ भी सेव कराओ।</div>
+    <div class="msg bot-msg">नमस्ते! मैं किटी हूँ। मुझसे चैट करो, ऊपर <b>Live Talk</b> दबाकर सीधे बात करो, या कोई भी काम (call, WhatsApp, YouTube, नोट सेव) बोलो।</div>
   </div>
 
   <div class="input-area">
     <input type="text" id="textInput" placeholder="Message ya command likhein..." />
     <button id="sendBtn" class="icon-btn" onclick="sendTypedMessage()">➤</button>
-    <button id="micBtn" class="icon-btn" onclick="startListening()">🎤</button>
+    <button id="micBtn" class="icon-btn" onclick="startListeningOnce()">🎤</button>
+  </div>
+
+  <!-- Full-Screen Live Voice Talk Overlay -->
+  <div id="liveOverlay">
+    <div>
+      <h3 style="color:#38bdf8; font-size:22px;">Kitty Live</h3>
+      <div id="liveStatus">Listening...</div>
+    </div>
+    <div id="liveOrb" class="live-orb listening"></div>
+    <div id="liveCaption">Boliye, main sun rahi hoon...</div>
+    <button id="endLiveBtn" onclick="stopLiveMode()">End</button>
   </div>
 
   <script>
     const chatBox = document.getElementById("chatBox");
     const textInput = document.getElementById("textInput");
     const micBtn = document.getElementById("micBtn");
+    const liveOverlay = document.getElementById("liveOverlay");
+    const liveOrb = document.getElementById("liveOrb");
+    const liveStatus = document.getElementById("liveStatus");
+    const liveCaption = document.getElementById("liveCaption");
+
+    let liveActive = false;
+    let currentRecognition = null;
+    let currentAudio = null;
 
     function addMessage(text, isUser) {
       const div = document.createElement("div");
@@ -326,15 +400,23 @@ HTML_PAGE = """
 
     function playAudioBase64(b64, onEndCallback) {
       if (!b64) { if (onEndCallback) onEndCallback(); return; }
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
       const audio = new Audio("data:audio/mp3;base64," + b64);
-      audio.onended = () => { if (onEndCallback) onEndCallback(); };
-      audio.onerror = () => { if (onEndCallback) onEndCallback(); };
-      audio.play().catch(() => { if (onEndCallback) onEndCallback(); });
+      currentAudio = audio;
+      audio.onended = () => { currentAudio = null; if (onEndCallback) onEndCallback(); };
+      audio.onerror = () => { currentAudio = null; if (onEndCallback) onEndCallback(); };
+      audio.play().catch(() => { currentAudio = null; if (onEndCallback) onEndCallback(); });
     }
 
-    async function sendToAgent(command) {
+    async function sendToAgent(command, isLive = false) {
       addMessage(command, true);
       const typingDiv = addMessage("Soch rahi hoon...", false);
+
+      if (isLive) {
+        liveOrb.className = "live-orb";
+        liveStatus.innerText = "Thinking...";
+        liveCaption.innerText = "Aapne bola: " + command;
+      }
 
       try {
         const res = await fetch("/agent", {
@@ -345,16 +427,31 @@ HTML_PAGE = """
         const data = await res.json();
 
         typingDiv.innerText = data.start_reply;
+        if (isLive) {
+          liveOrb.className = "live-orb speaking";
+          liveStatus.innerText = "Speaking...";
+          liveCaption.innerText = data.start_reply;
+        }
+
         playAudioBase64(data.start_audio, () => {
           if (data.done_reply) {
             setTimeout(() => {
               typingDiv.innerText = data.start_reply + " → " + data.done_reply;
-              playAudioBase64(data.done_audio);
-            }, 500);
+              if (isLive) liveCaption.innerText = data.done_reply;
+              playAudioBase64(data.done_audio, () => {
+                if (isLive && liveActive) listenLiveLoop();
+              });
+            }, 400);
+          } else {
+            if (isLive && liveActive) listenLiveLoop();
           }
         });
       } catch (err) {
         typingDiv.innerText = "Server error! Render logs check karein.";
+        if (isLive && liveActive) {
+          liveStatus.innerText = "Error, retrying...";
+          setTimeout(listenLiveLoop, 1500);
+        }
       }
     }
 
@@ -362,39 +459,76 @@ HTML_PAGE = """
       const text = textInput.value.trim();
       if (!text) return;
       textInput.value = "";
-      sendToAgent(text);
+      sendToAgent(text, false);
     }
 
     textInput.addEventListener("keypress", (e) => {
       if (e.key === "Enter") sendTypedMessage();
     });
 
-    function startListening() {
+    function startListeningOnce() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRecognition) {
-        alert("Chrome browser use karein.");
-        return;
-      }
+      if (!SpeechRecognition) { alert("Chrome browser use karein."); return; }
 
       const recognition = new SpeechRecognition();
       recognition.lang = "hi-IN";
       recognition.interimResults = false;
-
       micBtn.classList.add("listening");
       recognition.start();
 
       recognition.onresult = (event) => {
         micBtn.classList.remove("listening");
-        const command = event.results[0][0].transcript;
-        sendToAgent(command);
+        sendToAgent(event.results[0][0].transcript, false);
       };
+      recognition.onerror = () => micBtn.classList.remove("listening");
+      recognition.onend = () => micBtn.classList.remove("listening");
+    }
 
+    // --- Live Voice Conversation Mode ---
+    function startLiveMode() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) { alert("Chrome browser use karein."); return; }
+      liveActive = true;
+      liveOverlay.classList.add("active");
+      listenLiveLoop();
+    }
+
+    function listenLiveLoop() {
+      if (!liveActive) return;
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const recognition = new SpeechRecognition();
+      currentRecognition = recognition;
+      recognition.lang = "hi-IN";
+      recognition.interimResults = false;
+
+      liveOrb.className = "live-orb listening";
+      liveStatus.innerText = "Listening...";
+
+      let gotResult = false;
+      recognition.onresult = (event) => {
+        gotResult = true;
+        const transcript = event.results[0][0].transcript;
+        if (liveActive) sendToAgent(transcript, true);
+      };
       recognition.onerror = () => {
-        micBtn.classList.remove("listening");
+        if (liveActive && !gotResult) setTimeout(listenLiveLoop, 700);
       };
       recognition.onend = () => {
-        micBtn.classList.remove("listening");
+        if (liveActive && !gotResult) setTimeout(listenLiveLoop, 500);
       };
+
+      try {
+        recognition.start();
+      } catch (e) {
+        if (liveActive) setTimeout(listenLiveLoop, 800);
+      }
+    }
+
+    function stopLiveMode() {
+      liveActive = false;
+      liveOverlay.classList.remove("active");
+      if (currentRecognition) { try { currentRecognition.stop(); } catch (e) {} currentRecognition = null; }
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
     }
 
     if ("serviceWorker" in navigator) {
@@ -419,6 +553,11 @@ def manifest():
         "background_color": "#0b1120",
         "theme_color": "#0b1120",
         "icons": [
+            {
+                "src": "[https://cdn-icons-png.flaticon.com/512/4712/4712035.png](https://cdn-icons-png.flaticon.com/512/4712/4712035.png)",
+                "sizes": "192x192",
+                "type": "image/png"
+            },
             {
                 "src": "[https://cdn-icons-png.flaticon.com/512/4712/4712035.png](https://cdn-icons-png.flaticon.com/512/4712/4712035.png)",
                 "sizes": "512x512",
@@ -544,4 +683,3 @@ def run_agent():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
-        
