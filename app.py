@@ -30,7 +30,7 @@ if GROQ_API_KEY:
         groq_api_key=GROQ_API_KEY
     )
 
-# --- 3. RAG Database File (Contacts + Personal Notes) ---
+# --- 3. RAG Database File (Contacts + Background Personal Notes) ---
 MEMORY_FILE = "kitty_rag_memory.json"
 
 DEFAULT_CONTACTS = {
@@ -66,7 +66,7 @@ def save_rag_memory(memory):
     except Exception as e:
         print("Save Memory Error:", e)
 
-def retrieve_relevant_notes(query, notes, top_k=3):
+def retrieve_relevant_notes(query, notes, top_k=4):
     if not notes:
         return []
     query_words = set(re.findall(r'\w+', query.lower()))
@@ -137,8 +137,8 @@ def ask_groq_agent(user_command, contacts, retrieved_notes):
     notes_text = "\n".join(f"- {n}" for n in retrieved_notes)
 
     system_prompt = f"""
-You are Kitty, a smart, warm personal Agentic AI with RAG memory that controls an Android phone.
-The user speaks in Hindi, Hinglish, Odia (Odia script or Romanized Odia), or English.
+You are Kitty, a smart, warm personal Agentic AI chatbot with background RAG memory that controls an Android phone.
+The user speaks or types in Hindi, Hinglish, Odia (Odia script or Romanized Odia), or English.
 
 Available Contacts (RAG):
 {contacts_text}
@@ -146,7 +146,7 @@ Available Contacts (RAG):
 Relevant Personal Notes (RAG Context):
 {notes_text}
 
-Analyze the user's command and reply ONLY with a valid JSON object (no markdown, no extra text).
+Analyze the user's message and reply ONLY with a valid JSON object (no markdown, no extra text).
 Choose one action:
 1. "WHATSAPP_CHAT" -> open WhatsApp chat, type, or send a message to someone.
    Fields: "phone" (from contacts, or "" if not found), "contact_name", "message".
@@ -156,15 +156,16 @@ Choose one action:
    Field: "query".
 4. "OPEN_APP" -> open an app (WhatsApp, Instagram, YouTube, Facebook, Google, Maps, Gmail).
    Field: "app_name".
-5. "SAVE_NOTE" -> if user asks you to remember, save, or note down something (e.g. "yaad rakho ki...").
-   Field: "note_text".
-6. "CHAT" -> normal question or greeting (USE the RAG context above to answer accurately if relevant!).
+5. "SAVE_NOTE" -> if user asks you to remember, save, or note down something (e.g. "yaad rakho ki...", "remember that...", "note karo...").
+   Field: "note_text" (extract the exact fact to remember cleanly).
+6. "CHAT" -> normal conversation, question, or greeting (USE the RAG context above to answer accurately if relevant!).
 
 Language & Natural Voice Rules:
 - Set "lang": "or-IN" (Odia), "hi-IN" (Hindi/Hinglish), or "en-IN" (English).
 - For "hi-IN", write "start_reply" and "done_reply" in Devanagari script.
 - For "or-IN", write "start_reply" and "done_reply" in Odia script.
 - For "en-IN", write in natural Indian English.
+- Keep replies warm, friendly, and concise like a helpful chat assistant.
 - For "CHAT" and "SAVE_NOTE", leave "done_reply" empty "".
 
 Required JSON format:
@@ -192,80 +193,137 @@ Required JSON format:
         print("ChatGroq LLM Error:", e)
         return None
 
-# --- 8. HTML Frontend (Voice Mic + RAG Note Saver) ---
+# --- 8. Clean Chatbot HTML Frontend (Installable PWA) ---
 HTML_PAGE = """
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kitty Agentic AI (RAG)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kitty AI</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0b1120" />
   <style>
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: system-ui, -apple-system, sans-serif;
       background: #0b1120;
       color: #f8fafc;
-      text-align: center;
-      padding: 20px 14px;
-      margin: 0;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
     }
-    .card {
-      max-width: 420px;
-      margin: 0 auto 16px auto;
+    header {
       background: #1e293b;
-      padding: 22px 18px;
-      border-radius: 20px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #334155;
     }
-    h2, h3 { margin-top: 0; color: #38bdf8; }
-    p { color: #cbd5e1; font-size: 13px; line-height: 1.5; }
-    button {
-      background: #22c55e;
-      color: white;
-      border: none;
-      padding: 15px 28px;
-      font-size: 18px;
-      font-weight: bold;
-      border-radius: 50px;
-      cursor: pointer;
-      margin-top: 10px;
-      width: 100%;
+    header h2 {
+      font-size: 19px;
+      color: #38bdf8;
     }
-    button.listening { background: #ef4444; }
-    button.secondary { background: #3b82f6; padding: 12px; font-size: 15px; border-radius: 12px; }
-    input {
-      width: 100%;
-      padding: 10px;
-      border-radius: 10px;
+    header span {
+      font-size: 12px;
+      color: #22c55e;
+      font-weight: 600;
+    }
+    #chatBox {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .msg {
+      max-width: 82%;
+      padding: 11px 15px;
+      border-radius: 16px;
+      font-size: 15px;
+      line-height: 1.45;
+      word-wrap: break-word;
+    }
+    .user-msg {
+      align-self: flex-end;
+      background: #2563eb;
+      color: #ffffff;
+      border-bottom-right-radius: 4px;
+    }
+    .bot-msg {
+      align-self: flex-start;
+      background: #1e293b;
+      color: #e2e8f0;
       border: 1px solid #334155;
+      border-bottom-left-radius: 4px;
+    }
+    .input-area {
+      background: #1e293b;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border-top: 1px solid #334155;
+    }
+    #textInput {
+      flex: 1;
       background: #0f172a;
       color: #f8fafc;
-      margin-top: 8px;
-      font-size: 14px;
+      border: 1px solid #334155;
+      border-radius: 24px;
+      padding: 12px 16px;
+      font-size: 15px;
+      outline: none;
     }
-    #status { margin-top: 16px; font-size: 14px; color: #94a3b8; }
-    #reply { margin-top: 12px; font-size: 17px; color: #38bdf8; font-weight: 600; min-height: 24px; }
+    .icon-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: none;
+      font-size: 18px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    #sendBtn { background: #38bdf8; color: #0f172a; font-weight: bold; }
+    #micBtn { background: #22c55e; color: #ffffff; }
+    #micBtn.listening { background: #ef4444; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h2>Kitty Agentic AI (RAG)</h2>
-    <p>Odia, Hindi, ya English — bol kar call lagayein, WhatsApp karein, app kholein, ya notes poochein!</p>
-    <button id="micBtn" onclick="startListening()">🎤 Boliye</button>
-    <div id="status">Mic ready...</div>
-    <div id="reply"></div>
+  <header>
+    <h2>Kitty AI</h2>
+    <span id="connStatus">● Online</span>
+  </header>
+
+  <div id="chatBox">
+    <div class="msg bot-msg">नमस्ते! मैं किटी हूँ। मुझसे बात करो, कोई भी काम बोलो (call, WhatsApp, YouTube), या "याद रखो..." बोलकर कुछ भी सेव कराओ।</div>
   </div>
 
-  <div class="card">
-    <h3>🧠 Add to RAG Memory</h3>
-    <p>Koi bhi note save karein (ya seedha mic mein bolein: <i>"yaad rakho ki..."</i>)</p>
-    <input type="text" id="noteInput" placeholder="Jaise: Mera bike number OD-02-AB-1234 hai" />
-    <button class="secondary" onclick="saveNote()">Save Note</button>
-    <div id="noteStatus" style="margin-top:8px; font-size:13px; color:#22c55e;"></div>
+  <div class="input-area">
+    <input type="text" id="textInput" placeholder="Message ya command likhein..." />
+    <button id="sendBtn" class="icon-btn" onclick="sendTypedMessage()">➤</button>
+    <button id="micBtn" class="icon-btn" onclick="startListening()">🎤</button>
   </div>
 
   <script>
+    const chatBox = document.getElementById("chatBox");
+    const textInput = document.getElementById("textInput");
+    const micBtn = document.getElementById("micBtn");
+
+    function addMessage(text, isUser) {
+      const div = document.createElement("div");
+      div.className = "msg " + (isUser ? "user-msg" : "bot-msg");
+      div.innerText = text;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+      return div;
+    }
+
     function playAudioBase64(b64, onEndCallback) {
       if (!b64) { if (onEndCallback) onEndCallback(); return; }
       const audio = new Audio("data:audio/mp3;base64," + b64);
@@ -274,19 +332,42 @@ HTML_PAGE = """
       audio.play().catch(() => { if (onEndCallback) onEndCallback(); });
     }
 
-    async function saveNote() {
-      const input = document.getElementById("noteInput");
-      const text = input.value.trim();
-      if (!text) return;
-      const res = await fetch("/add_note", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ note: text })
-      });
-      const data = await res.json();
-      document.getElementById("noteStatus").innerText = data.message || "Saved!";
-      input.value = "";
+    async function sendToAgent(command) {
+      addMessage(command, true);
+      const typingDiv = addMessage("Soch rahi hoon...", false);
+
+      try {
+        const res = await fetch("/agent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ command })
+        });
+        const data = await res.json();
+
+        typingDiv.innerText = data.start_reply;
+        playAudioBase64(data.start_audio, () => {
+          if (data.done_reply) {
+            setTimeout(() => {
+              typingDiv.innerText = data.start_reply + " → " + data.done_reply;
+              playAudioBase64(data.done_audio);
+            }, 500);
+          }
+        });
+      } catch (err) {
+        typingDiv.innerText = "Server error! Render logs check karein.";
+      }
     }
+
+    function sendTypedMessage() {
+      const text = textInput.value.trim();
+      if (!text) return;
+      textInput.value = "";
+      sendToAgent(text);
+    }
+
+    textInput.addEventListener("keypress", (e) => {
+      if (e.key === "Enter") sendTypedMessage();
+    });
 
     function startListening() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -299,50 +380,25 @@ HTML_PAGE = """
       recognition.lang = "hi-IN";
       recognition.interimResults = false;
 
-      const btn = document.getElementById("micBtn");
-      const status = document.getElementById("status");
-      const replyBox = document.getElementById("reply");
-
-      btn.classList.add("listening");
-      btn.innerText = "Sun raha hoon...";
-      status.innerText = "Boliye...";
-      replyBox.innerText = "";
-
+      micBtn.classList.add("listening");
       recognition.start();
 
-      recognition.onresult = async (event) => {
+      recognition.onresult = (event) => {
+        micBtn.classList.remove("listening");
         const command = event.results[0][0].transcript;
-        status.innerText = "Aapne bola: " + command;
-        btn.classList.remove("listening");
-        btn.innerText = "🎤 Boliye";
-
-        try {
-          const res = await fetch("/agent", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ command })
-          });
-          const data = await res.json();
-
-          replyBox.innerText = data.start_reply;
-          playAudioBase64(data.start_audio, () => {
-            if (data.done_reply) {
-              setTimeout(() => {
-                replyBox.innerText = data.start_reply + " → " + data.done_reply;
-                playAudioBase64(data.done_audio);
-              }, 600);
-            }
-          });
-        } catch (err) {
-          status.innerText = "Server error! Check Render logs.";
-        }
+        sendToAgent(command);
       };
 
       recognition.onerror = () => {
-        btn.classList.remove("listening");
-        btn.innerText = "🎤 Boliye";
-        status.innerText = "Aawaz samajh nahi aayi, firse try karein.";
+        micBtn.classList.remove("listening");
       };
+      recognition.onend = () => {
+        micBtn.classList.remove("listening");
+      };
+    }
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
   </script>
 </body>
@@ -353,16 +409,28 @@ HTML_PAGE = """
 def home():
     return render_template_string(HTML_PAGE)
 
-@app.route("/add_note", methods=["POST"])
-def add_note():
-    data = request.json or {}
-    note = data.get("note", "").strip()
-    if not note:
-        return jsonify({"message": "Note khaali hai!"}), 400
-    memory = load_rag_memory()
-    memory["notes"].append(note)
-    save_rag_memory(memory)
-    return jsonify({"message": "RAG Memory mein save ho gaya!"})
+@app.route("/manifest.json")
+def manifest():
+    return jsonify({
+        "name": "Kitty Agentic AI",
+        "short_name": "Kitty AI",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#0b1120",
+        "theme_color": "#0b1120",
+        "icons": [
+            {
+                "src": "[https://cdn-icons-png.flaticon.com/512/4712/4712035.png](https://cdn-icons-png.flaticon.com/512/4712/4712035.png)",
+                "sizes": "512x512",
+                "type": "image/png"
+            }
+        ]
+    })
+
+@app.route("/sw.js")
+def service_worker():
+    sw_code = "self.addEventListener('fetch', function(event) {});"
+    return app.response_class(sw_code, mimetype="application/javascript")
 
 @app.route("/agent", methods=["POST"])
 def run_agent():
@@ -381,7 +449,7 @@ def run_agent():
 
     # Step 1: Retrieve from RAG Memory
     memory = load_rag_memory()
-    relevant_notes = retrieve_relevant_notes(user_command, memory["notes"], top_k=3)
+    relevant_notes = retrieve_relevant_notes(user_command, memory["notes"], top_k=4)
 
     # Step 2: ChatGroq LLM Agent Decision (with RAG context)
     decision = ask_groq_agent(user_command, memory["contacts"], relevant_notes)
@@ -401,7 +469,7 @@ def run_agent():
     start_reply = decision.get("start_reply", "हाँ, कर रही हूँ।")
     done_reply = decision.get("done_reply", "")
 
-    # Step 3: Execute Tool / RAG Save
+    # Step 3: Execute Tool / Background RAG Save
     if action == "SAVE_NOTE":
         note_text = decision.get("note_text", user_command).strip()
         if note_text:
