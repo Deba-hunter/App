@@ -1,6 +1,6 @@
-flask
+Flask
 flask-cors
 requests
-gunicorn
 edge-tts
 langchain-groq
+gunicorn

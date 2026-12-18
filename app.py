@@ -10,7 +10,7 @@ from flask import Flask, request, jsonify, render_template_string
 from flask_cors import CORS
 from langchain_groq import ChatGroq
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder="static")
 CORS(app)
 
 # --- 1. Aapka MacroDroid Webhook URL ---
@@ -201,8 +201,13 @@ HTML_PAGE = """
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Kitty AI</title>
-  <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#0b1120" />
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0b1120">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Kitty AI">
+  <link rel="icon" href="/static/icon-192.png">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -532,7 +537,14 @@ HTML_PAGE = """
     }
 
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+      window.addEventListener("load", async () => {
+        try {
+          await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+          console.log("Kitty AI Service Worker Registered");
+        } catch (error) {
+          console.error("Service Worker Error:", error);
+        }
+      });
     }
   </script>
 </body>
@@ -545,24 +557,56 @@ def home():
 
 @app.route("/manifest.json")
 def manifest():
-    icon_url = "[https://cdn-icons-png.flaticon.com/512/4712/4712035.png](https://cdn-icons-png.flaticon.com/512/4712/4712035.png)"
     return jsonify({
+        "id": "/",
         "name": "Kitty Agentic AI",
         "short_name": "Kitty AI",
+        "description": "Your Personal AI Voice Assistant",
         "start_url": "/",
+        "scope": "/",
         "display": "standalone",
+        "orientation": "portrait",
         "background_color": "#0b1120",
         "theme_color": "#0b1120",
         "icons": [
-            {"src": icon_url, "sizes": "192x192", "type": "image/png"},
-            {"src": icon_url, "sizes": "512x512", "type": "image/png"}
+            {
+                "src": "/static/icon-192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any"
+            },
+            {
+                "src": "/static/icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any"
+            }
         ]
     })
 
+
 @app.route("/sw.js")
 def service_worker():
-    sw_code = "self.addEventListener('fetch', function(event) {});"
-    return app.response_class(sw_code, mimetype="application/javascript")
+    sw_code = """
+const CACHE_NAME = "kitty-ai-v1";
+
+self.addEventListener("install", event => {
+    self.skipWaiting();
+});
+
+self.addEventListener("activate", event => {
+    event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener("fetch", event => {
+    if (event.request.method !== "GET") return;
+});
+"""
+    response = app.response_class(sw_code, mimetype="application/javascript")
+    response.headers["Service-Worker-Allowed"] = "/"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
 
 @app.route("/agent", methods=["POST"])
 def run_agent():
@@ -623,7 +667,7 @@ def run_agent():
                 "done_audio": "",
                 "action": "ERROR"
             })
-        wa_url = f"[https://wa.me/](https://wa.me/){phone}?text={urllib.parse.quote(msg_text)}"
+        wa_url = f"https://wa.me/{phone}?text={urllib.parse.quote(msg_text)}"
         execute_on_phone(wa_url)
 
     elif action == "MAKE_CALL":
@@ -644,21 +688,21 @@ def run_agent():
 
     elif action == "YOUTUBE_SEARCH":
         query = decision.get("query", user_command).strip()
-        yt_url = f"[https://www.youtube.com/results?search_query=](https://www.youtube.com/results?search_query=){urllib.parse.quote(query)}"
+        yt_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(query)}"
         execute_on_phone(yt_url)
 
     elif action == "OPEN_APP":
         app_name = decision.get("app_name", "").lower().strip()
         app_links = {
-            "whatsapp": "[https://wa.me/](https://wa.me/)",
-            "youtube": "[https://www.youtube.com](https://www.youtube.com)",
-            "instagram": "[https://www.instagram.com](https://www.instagram.com)",
-            "facebook": "[https://www.facebook.com](https://www.facebook.com)",
-            "google": "[https://www.google.com](https://www.google.com)",
-            "maps": "[https://maps.google.com](https://maps.google.com)",
-            "gmail": "[https://mail.google.com](https://mail.google.com)"
+            "whatsapp": "https://wa.me/",
+            "youtube": "https://www.youtube.com/",
+            "instagram": "https://www.instagram.com/",
+            "facebook": "https://www.facebook.com/",
+            "google": "https://www.google.com/",
+            "maps": "https://maps.google.com/",
+            "gmail": "https://mail.google.com/"
         }
-        target_url = app_links.get(app_name, f"[https://www.google.com/search?q=](https://www.google.com/search?q=){urllib.parse.quote(app_name)}")
+        target_url = app_links.get(app_name, f"https://www.google.com/search?q={urllib.parse.quote(app_name)}")
         execute_on_phone(target_url)
 
     # Step 4: Generate Natural Neural Audio
